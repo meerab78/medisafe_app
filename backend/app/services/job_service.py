@@ -6,15 +6,34 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.repositories import caregiver_repository, dose_repository
 from app.schemas.job_schema import MissedDoseJobResponse
-from app.services import notification_service
+from app.services import dose_service, notification_service
+from app.utils.timezone_util import get_today_for_timezone
 
 logger = logging.getLogger(__name__)
 
 # One run handles at most this many doses, so the request finishes quickly
 MAX_DOSES_PER_RUN = 500
 
+# One run creates doses for at most this many users
+MAX_USERS_PER_RUN = 200
+
 # The alert text shows at most this many medicine names
 MAX_NAMES_IN_ALERT = 3
+
+
+def create_todays_doses(db: Session):
+    # Doses are normally created when the user opens Today.
+    # If the user never opens the app, we create them here, so they can become "missed".
+    users = dose_repository.get_users_with_active_schedules(db, MAX_USERS_PER_RUN)
+
+    for user in users:
+        try:
+            today = get_today_for_timezone(user.timezone)
+            dose_service.generate_doses_for_day(db, user, today)
+        except Exception:
+            # A problem with one user must not stop the others
+            logger.exception("Failed to create doses for a user")
+            db.rollback()
 
 
 def collect_missed_by_patient(db: Session, doses):
@@ -83,6 +102,10 @@ def send_missed_alerts(db: Session, missed_by_patient):
 
 
 def mark_missed_doses(db: Session):
+    # Step 1: make sure today's doses exist, even if nobody opened the app
+    create_todays_doses(db)
+
+    # Step 2: find the overdue pending doses
     grace = timedelta(minutes=settings.missed_dose_grace_minutes)
     cutoff = datetime.now(timezone.utc) - grace
 
@@ -96,7 +119,7 @@ def mark_missed_doses(db: Session):
 
     dose_repository.commit(db)
 
-    # The doses are saved now. A problem with the alerts must not break the job.
+    # Step 3: the doses are saved. A problem with the alerts must not break the job.
     alerts_sent = 0
     try:
         alerts_sent = send_missed_alerts(db, missed_by_patient)

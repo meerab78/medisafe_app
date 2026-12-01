@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.models.dose_log_model import DoseLog
 from app.models.medication_model import Medication
 from app.models.schedule_model import Schedule, ScheduleTime
+from app.models.user_model import User
 
 
 def get_active_schedules_for_day(db: Session, user_id: int, day):
@@ -95,3 +96,15 @@ def get_overdue_pending_doses(db: Session, cutoff, limit: int):
 def get_medication_by_id_any(db: Session, medication_id: int):
     # Used by the missed-dose job. It does not check the owner.
     return db.get(Medication, medication_id)
+
+def get_users_with_active_schedules(db: Session, limit: int):
+    # Active users who have at least one active medication with a schedule
+    query = select(User).select_from(User)
+    query = query.join(Medication, Medication.user_id == User.id)
+    query = query.join(Schedule, Schedule.medication_id == Medication.id)
+    query = query.where(User.is_active.is_(True))
+    query = query.where(Medication.is_active.is_(True))
+    query = query.distinct()
+    query = query.order_by(User.id)
+    query = query.limit(limit)
+    return list(db.scalars(query).all())
