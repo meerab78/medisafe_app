@@ -15,3 +15,8 @@ class MedicationWithScheduleCreate(MedicationCreate):
 class MedicationWithScheduleResponse(BaseModel):
     medication: MedicationResponse
     schedule: ScheduleResponse
+
+
+class MedicationWithScheduleUpdate(MedicationWithScheduleCreate):
+    # Same body as create, plus is_active (so a deleted medicine can be restored)
+    is_active: bool = True

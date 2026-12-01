@@ -52,8 +52,18 @@ def generate_doses_for_day(db: Session, user: User, day):
             if existing is not None:
                 continue
 
-            # Combine the date and the time in the user's own timezone
-            scheduled_at = datetime.combine(day, schedule_time.time_of_day, tzinfo=zone)
+            # Combine the date and the time in the user's own timezone, then save as UTC
+            local_time = datetime.combine(day, schedule_time.time_of_day, tzinfo=zone)
+            scheduled_at = local_time.astimezone(timezone.utc)
+
+            # The same medicine at the same moment already has a dose
+            # (for example after a schedule change), so we do not create another one
+            same_moment = dose_repository.get_dose_by_medication_and_time(
+                db, medication.id, scheduled_at
+            )
+            if same_moment is not None:
+                continue
+
             dose = DoseLog(
                 medication_id=medication.id,
                 schedule_time_id=schedule_time.id,
@@ -83,6 +93,9 @@ def make_dose_response(dose, medication, schedule_time):
         id=dose.id,
         medication_id=medication.id,
         medication_name=medication.name,
+        medication_type=medication.medication_type,
+        icon=medication.icon,
+        food_instruction=medication.food_instruction,
         dosage=medication.dosage,
         dose_amount=dose_amount,
         scheduled_date=dose.scheduled_date,
@@ -162,42 +175,30 @@ def mark_dose(db: Session, user: User, dose_id: int, new_status: str):
             db, dose.schedule_time_id
         )
 
-    dose.status = new_status
+    taken_at = None
     if new_status == "taken":
-        dose.taken_at = datetime.now(timezone.utc)
+        taken_at = datetime.now(timezone.utc)
 
-        # A taken dose uses up tablets. This is saved together with the dose.
-        dose_amount = 1
-        if schedule_time is not None:
-            dose_amount = schedule_time.dose_amount
-        reduce_stock(medication, dose_amount)
-
-    dose = dose_repository.save_dose(db, dose)
-
-    return make_dose_response(dose, medication, schedule_time)
-    dose = dose_repository.get_dose_by_id(db, dose_id, user.id)
-    if dose is None:
-        raise HTTPException(status_code=404, detail="Dose not found")
-
-    if dose.status == "taken" or dose.status == "skipped":
+    # The database changes the status only if the dose is still pending or missed.
+    # If two requests arrive together, only one of them can win.
+    changed = dose_repository.claim_dose(db, dose.id, new_status, taken_at)
+    if changed == 0:
+        db.rollback()
+        db.refresh(dose)
         raise HTTPException(
             status_code=400,
             detail="This dose is already marked as " + dose.status,
         )
 
-    dose.status = new_status
     if new_status == "taken":
-        dose.taken_at = datetime.now(timezone.utc)
+        dose_amount = 1
+        if schedule_time is not None:
+            dose_amount = schedule_time.dose_amount
+        dose_repository.reduce_stock_in_database(db, medication.id, dose_amount)
 
-    dose = dose_repository.save_dose(db, dose)
+    # The dose and the stock are saved together
+    dose_repository.commit(db)
 
-    medication = medication_repository.get_medication_by_id(
-        db, dose.medication_id, user.id
-    )
-    schedule_time = None
-    if dose.schedule_time_id is not None:
-        schedule_time = dose_repository.get_schedule_time_by_id(
-            db, dose.schedule_time_id
-        )
-
+    db.refresh(dose)
+    db.refresh(medication)
     return make_dose_response(dose, medication, schedule_time)

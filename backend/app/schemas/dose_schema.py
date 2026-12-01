@@ -7,6 +7,9 @@ class DoseResponse(BaseModel):
     id: int
     medication_id: int
     medication_name: str
+    medication_type: str
+    icon: str | None
+    food_instruction: str
     dosage: str
     dose_amount: int
     scheduled_date: date

@@ -1,4 +1,4 @@
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.dose_log_model import DoseLog
@@ -108,3 +108,62 @@ def get_users_with_active_schedules(db: Session, limit: int):
     query = query.order_by(User.id)
     query = query.limit(limit)
     return list(db.scalars(query).all())
+
+def get_dose_by_medication_and_time(db: Session, medication_id: int, scheduled_at):
+    # Used to avoid creating the same dose twice after a schedule change
+    query = select(DoseLog).where(
+        DoseLog.medication_id == medication_id,
+        DoseLog.scheduled_at == scheduled_at,
+    )
+    return db.scalar(query)
+
+
+def claim_dose(db: Session, dose_id: int, new_status: str, taken_at):
+    # Changes the status only if the dose is still pending or missed.
+    # It returns 1 if the dose was changed, 0 if somebody decided it first.
+    statement = update(DoseLog).where(
+        DoseLog.id == dose_id,
+        DoseLog.status.in_(["pending", "missed"]),
+    )
+    statement = statement.values(status=new_status, taken_at=taken_at)
+    statement = statement.execution_options(synchronize_session=False)
+    result = db.execute(statement)
+    return result.rowcount
+
+
+def reduce_stock_in_database(db: Session, medication_id: int, amount: int):
+    # The database does the subtraction itself, so two requests cannot overwrite each other.
+    # The stock never goes below zero.
+    new_stock = case(
+        (Medication.stock_quantity - amount < 0, 0),
+        else_=Medication.stock_quantity - amount,
+    )
+    statement = update(Medication).where(Medication.id == medication_id)
+    statement = statement.values(stock_quantity=new_stock)
+    statement = statement.execution_options(synchronize_session=False)
+    db.execute(statement)
+
+
+def delete_future_pending_doses(db: Session, medication_id: int, now):
+    # Only doses that have not happened yet are removed
+    query = select(DoseLog).where(
+        DoseLog.medication_id == medication_id,
+        DoseLog.status == "pending",
+        DoseLog.scheduled_at > now,
+    )
+    doses = list(db.scalars(query).all())
+    for dose in doses:
+        db.delete(dose)
+    db.flush()
+
+
+def detach_doses_from_times(db: Session, medication_id: int):
+    # The old schedule times are going to be deleted. The remaining doses keep their
+    # history but no longer point to a deleted time.
+    statement = update(DoseLog).where(
+        DoseLog.medication_id == medication_id,
+        DoseLog.schedule_time_id.is_not(None),
+    )
+    statement = statement.values(schedule_time_id=None)
+    statement = statement.execution_options(synchronize_session=False)
+    db.execute(statement)

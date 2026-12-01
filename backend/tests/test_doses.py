@@ -228,21 +228,27 @@ def test_deleted_medication_doses_are_hidden(client):
 def test_updating_schedule_replaces_todays_pending_doses(client):
     headers = get_auth_headers(client)
     medication_id = add_medication(client, headers)
-    add_schedule(client, headers, medication_id, make_daily_body())
+    first_body = {
+        "schedule_type": "daily",
+        "times": [
+            {"time_of_day": "23:58", "dose_amount": 1},
+            {"time_of_day": "23:59", "dose_amount": 1},
+        ],
+    }
+    add_schedule(client, headers, medication_id, first_body)
 
     before = get_today_data(client, headers)
     assert before["total"] == 2
 
     new_body = {
         "schedule_type": "daily",
-        "times": [{"time_of_day": "12:00", "dose_amount": 1}],
+        "times": [{"time_of_day": "23:57", "dose_amount": 1}],
     }
     client.put(schedule_url(medication_id), json=new_body, headers=headers)
     after = get_today_data(client, headers)
 
     assert after["total"] == 1
-    assert after["doses"][0]["time_of_day"] == "12:00:00"
-
+    assert after["doses"][0]["time_of_day"] == "23:57:00"
 
 # ---------------- Take and skip ----------------
 

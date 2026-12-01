@@ -1,6 +1,6 @@
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
-
+from datetime import datetime, timezone
 from app.models.schedule_model import Schedule, ScheduleTime
 from app.models.user_model import User
 from app.repositories import dose_repository, schedule_repository
@@ -105,10 +105,11 @@ def update_schedule(
     medication = medication_service.get_medication(db, user, medication_id)
     schedule = get_schedule_or_404(db, medication.id)
 
-    # Today's and future pending doses belong to the old schedule, so remove them.
-    # Taken and skipped doses stay as history.
-    today = get_today_for_timezone(user.timezone)
-    dose_repository.delete_pending_doses(db, medication.id, today)
+    # Doses that have not happened yet belong to the old schedule, so remove them.
+    # Today's earlier doses stay as history.
+    now = datetime.now(timezone.utc)
+    dose_repository.delete_future_pending_doses(db, medication.id, now)
+    dose_repository.detach_doses_from_times(db, medication.id)
 
     schedule.schedule_type = data.schedule_type
     schedule.days_of_week = days_list_to_text(data.days_of_week)
@@ -126,9 +127,9 @@ def delete_schedule(db: Session, user: User, medication_id: int):
     medication = medication_service.get_medication(db, user, medication_id)
     schedule = get_schedule_or_404(db, medication.id)
 
-    # Remove today's and future pending doses of this schedule
-    today = get_today_for_timezone(user.timezone)
-    dose_repository.delete_pending_doses(db, medication.id, today)
+    now = datetime.now(timezone.utc)
+    dose_repository.delete_future_pending_doses(db, medication.id, now)
+    dose_repository.detach_doses_from_times(db, medication.id)
 
     # Delete the times first, then the schedule itself
     schedule_repository.delete_times_by_schedule(db, schedule.id)
