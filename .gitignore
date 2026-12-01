@@ -4,7 +4,7 @@ venv/
 __pycache__/
 *.pyc
 
-# Secrets (kabhi GitHub par nahi jana chahiye)
+# Secrets 
 .env
 
 # Editor / OS
