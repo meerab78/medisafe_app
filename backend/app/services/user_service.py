@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.security import hash_password, verify_password
 from app.models.user_model import User
 from app.repositories import user_repository
-from app.schemas.user_schema import ChangePasswordRequest, UserUpdate
+from app.schemas.user_schema import ChangePasswordRequest, DeleteAccountRequest, UserUpdate
 
 
 def update_profile(db: Session, current_user: User, profile_data: UserUpdate) -> User:
@@ -24,3 +24,15 @@ def change_password(
 
     current_user.hashed_password = hash_password(password_data.new_password)
     user_repository.save_user(db, current_user)
+
+def delete_account(
+    db: Session, current_user: User, data: DeleteAccountRequest
+) -> None:
+    # The user must confirm with the password
+    if not verify_password(data.password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password is incorrect",
+        )
+
+    user_repository.delete_user(db, current_user)

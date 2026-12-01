@@ -31,3 +31,8 @@ def save_user(db: Session, user: User) -> User:
     db.commit()
     db.refresh(user)
     return user
+
+def delete_user(db: Session, user: User):
+    # The database deletes everything that belongs to the user (ondelete CASCADE)
+    db.delete(user)
+    db.commit()

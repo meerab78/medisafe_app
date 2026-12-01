@@ -5,7 +5,12 @@ from app.core.dependencies import get_current_user
 from app.database.connection import get_db
 from app.models.user_model import User
 from app.schemas.response_schema import ApiResponse
-from app.schemas.user_schema import ChangePasswordRequest, UserResponse, UserUpdate
+from app.schemas.user_schema import (
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    UserResponse,
+    UserUpdate,
+)
 from app.services import user_service
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -40,3 +45,12 @@ def change_my_password(
 ):
     user_service.change_password(db, current_user, password_data)
     return ApiResponse(message="Password changed successfully")
+
+@router.delete("/me", response_model=ApiResponse)
+def delete_my_account(
+    data: DeleteAccountRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    user_service.delete_account(db, current_user, data)
+    return ApiResponse(message="Account deleted successfully")
