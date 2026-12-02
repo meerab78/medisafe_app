@@ -119,7 +119,6 @@ def update_schedule(
     schedule_repository.delete_times_by_schedule(db, schedule.id)
     save_times(db, schedule.id, data.times)
     schedule_repository.commit(db)
-
     return build_schedule_response(db, schedule)
 
 
@@ -135,3 +134,4 @@ def delete_schedule(db: Session, user: User, medication_id: int):
     schedule_repository.delete_times_by_schedule(db, schedule.id)
     schedule_repository.delete_schedule(db, schedule)
     schedule_repository.commit(db)
+    
