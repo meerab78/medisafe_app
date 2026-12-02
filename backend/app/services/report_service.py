@@ -5,7 +5,8 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models.user_model import User
-from app.repositories import report_repository
+from app.repositories import dose_repository, report_repository
+from app.utils.timezone_util import get_zone
 from app.schemas.report_schema import (
     AdherenceReport,
     DayStats,
@@ -57,14 +58,35 @@ def get_history(
         db, user.id, start_date, end_date, medication_id
     )
 
+    dose_ids = []
+    for dose_log, medication_name in rows:
+        dose_ids.append(dose_log.id)
+    extras = dose_repository.get_dose_extras(db, dose_ids)
+    zone = get_zone(user.timezone)
+
     items = []
     for dose_log, medication_name in rows:
+        dosage = ""
+        dose_amount = 1
+        if dose_log.id in extras:
+            dosage = extras[dose_log.id]["dosage"]
+            dose_amount = extras[dose_log.id]["dose_amount"]
+
+        # Show the time in the user's own timezone
+        scheduled_at = dose_log.scheduled_at
+        if scheduled_at.tzinfo is None:
+            scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+        local_time = scheduled_at.astimezone(zone)
+
         item = HistoryDoseItem(
             id=dose_log.id,
             medication_id=dose_log.medication_id,
             medication_name=medication_name,
+            dosage=dosage,
+            dose_amount=dose_amount,
             scheduled_date=dose_log.scheduled_date,
             scheduled_at=dose_log.scheduled_at,
+            time_of_day=local_time.time(),
             status=dose_log.status,
             taken_at=dose_log.taken_at,
         )

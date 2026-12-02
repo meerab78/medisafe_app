@@ -11,8 +11,7 @@ from app.schemas.user_schema import (
     UserResponse,
     UserUpdate,
 )
-from app.services import user_service
-
+from app.services import auth_service, user_service
 router = APIRouter(prefix="/users", tags=["Users"])
 
 
@@ -43,8 +42,10 @@ def change_my_password(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    user_service.change_password(db, current_user, password_data)
-    return ApiResponse(message="Password changed successfully")
+    user = user_service.change_password(db, current_user, password_data)
+    # A new token, so this phone stays logged in
+    token_data = auth_service.make_token_response(user)
+    return ApiResponse(message="Password changed successfully", data=token_data)
 
 @router.delete("/me", response_model=ApiResponse)
 def delete_my_account(

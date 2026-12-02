@@ -15,7 +15,7 @@ def update_profile(db: Session, current_user: User, profile_data: UserUpdate) ->
 
 def change_password(
     db: Session, current_user: User, password_data: ChangePasswordRequest
-) -> None:
+):
     if not verify_password(password_data.current_password, current_user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -23,7 +23,9 @@ def change_password(
         )
 
     current_user.hashed_password = hash_password(password_data.new_password)
-    user_repository.save_user(db, current_user)
+    # All older tokens stop working
+    current_user.token_version = current_user.token_version + 1
+    return user_repository.save_user(db, current_user)
 
 def delete_account(
     db: Session, current_user: User, data: DeleteAccountRequest

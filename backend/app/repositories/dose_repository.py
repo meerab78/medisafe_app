@@ -167,3 +167,22 @@ def detach_doses_from_times(db: Session, medication_id: int):
     statement = statement.values(schedule_time_id=None)
     statement = statement.execution_options(synchronize_session=False)
     db.execute(statement)
+
+def get_dose_extras(db: Session, dose_ids):
+    # For each dose id: the dosage text and the dose amount
+    extras = {}
+    if len(dose_ids) == 0:
+        return extras
+
+    query = select(DoseLog.id, Medication.dosage, ScheduleTime.dose_amount)
+    query = query.select_from(DoseLog)
+    query = query.join(Medication, DoseLog.medication_id == Medication.id)
+    query = query.outerjoin(ScheduleTime, DoseLog.schedule_time_id == ScheduleTime.id)
+    query = query.where(DoseLog.id.in_(dose_ids))
+
+    for row in db.execute(query).all():
+        dose_amount = row[2]
+        if dose_amount is None:
+            dose_amount = 1
+        extras[row[0]] = {"dosage": row[1], "dose_amount": dose_amount}
+    return extras
