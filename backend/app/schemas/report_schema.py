@@ -32,6 +32,17 @@ class DayStats(BaseModel):
     total: int
 
 
+class MedicationStats(BaseModel):
+    medication_id: int
+    medication_name: str
+    taken: int
+    skipped: int
+    missed: int
+    pending: int
+    total: int
+    adherence_percent: float | None
+
+
 class AdherenceReport(BaseModel):
     period: str
     start_date: date
@@ -43,3 +54,7 @@ class AdherenceReport(BaseModel):
     total: int
     adherence_percent: float | None
     days: list[DayStats]
+    # One row per medicine. The most forgotten medicine comes first.
+    by_medication: list[MedicationStats]
+    # How many days in a row all doses were taken
+    streak_days: int

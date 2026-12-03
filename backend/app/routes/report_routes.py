@@ -30,7 +30,7 @@ def get_dose_history(
 
 @router.get("/reports/adherence", response_model=ApiResponse[AdherenceReport])
 def get_adherence_report(
-    period: Literal["day", "week", "month"] = "week",
+    period: Literal["day", "week", "month", "calendar_month"] = "week",
     end_date: date | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),

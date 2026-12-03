@@ -14,9 +14,13 @@ def get_user_medication(
     return db.scalar(query)
 
 
-def add_refill(db: Session, medication: Medication, quantity_added: int) -> None:
+def add_refill(
+    db: Session, medication: Medication, quantity_added: int, note: str | None = None
+) -> None:
     medication.stock_quantity = medication.stock_quantity + quantity_added
-    refill_log = RefillLog(medication_id=medication.id, quantity_added=quantity_added)
+    refill_log = RefillLog(
+        medication_id=medication.id, quantity_added=quantity_added, note=note
+    )
     db.add(refill_log)
     db.commit()
     db.refresh(medication)

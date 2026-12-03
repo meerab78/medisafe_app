@@ -12,10 +12,13 @@ from app.schemas.report_schema import (
     DayStats,
     HistoryDoseItem,
     HistoryResponse,
+    MedicationStats,
 )
 
 MAX_RANGE_DAYS = 92
 PERIOD_DAYS = {"day": 1, "week": 7, "month": 30}
+# How many days back we look when counting the streak
+STREAK_MAX_DAYS = 365
 
 
 def get_user_today(user: User) -> date:
@@ -100,14 +103,136 @@ def get_history(
     )
 
 
-def get_adherence_report(
-    db: Session, user: User, period: str, end_date: date | None
-) -> AdherenceReport:
+def make_percent(taken, skipped, missed):
+    # Pending doses are not counted, because they are not decided yet
+    decided = taken + skipped + missed
+    if decided == 0:
+        return None
+    return round(taken * 100 / decided, 1)
+
+
+def get_period_dates(user: User, period: str, end_date: date | None):
+    today = get_user_today(user)
     if end_date is None:
-        end_date = get_user_today(user)
+        end_date = today
+
+    if period == "calendar_month":
+        # From the 1st of the month to its last day (but not after today)
+        start_date = end_date.replace(day=1)
+        if start_date > today:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Month cannot be in the future",
+            )
+
+        if start_date.month == 12:
+            next_month = date(start_date.year + 1, 1, 1)
+        else:
+            next_month = date(start_date.year, start_date.month + 1, 1)
+        end_date = next_month - timedelta(days=1)
+
+        if end_date > today:
+            end_date = today
+        return start_date, end_date
 
     day_count = PERIOD_DAYS[period]
     start_date = end_date - timedelta(days=day_count - 1)
+    return start_date, end_date
+
+
+def medication_sort_key(item):
+    # Lowest percent first (the most forgotten medicine).
+    # Medicines with no decided doses yet come last.
+    if item.adherence_percent is None:
+        return (1, 0, item.medication_name)
+    return (0, item.adherence_percent, item.medication_name)
+
+
+def make_medication_stats(rows):
+    counts_by_medication = {}
+    names = {}
+
+    for dose_log, medication_name in rows:
+        medication_id = dose_log.medication_id
+        if medication_id not in counts_by_medication:
+            counts_by_medication[medication_id] = {
+                "taken": 0,
+                "skipped": 0,
+                "missed": 0,
+                "pending": 0,
+            }
+            names[medication_id] = medication_name
+
+        counts = counts_by_medication[medication_id]
+        if dose_log.status in counts:
+            counts[dose_log.status] = counts[dose_log.status] + 1
+
+    items = []
+    for medication_id in counts_by_medication:
+        counts = counts_by_medication[medication_id]
+        total = counts["taken"] + counts["skipped"] + counts["missed"] + counts["pending"]
+        item = MedicationStats(
+            medication_id=medication_id,
+            medication_name=names[medication_id],
+            taken=counts["taken"],
+            skipped=counts["skipped"],
+            missed=counts["missed"],
+            pending=counts["pending"],
+            total=total,
+            adherence_percent=make_percent(
+                counts["taken"], counts["skipped"], counts["missed"]
+            ),
+        )
+        items.append(item)
+
+    items.sort(key=medication_sort_key)
+    return items
+
+
+def get_streak_days(db: Session, user: User) -> int:
+    today = get_user_today(user)
+    start_date = today - timedelta(days=STREAK_MAX_DAYS - 1)
+    rows = report_repository.get_dose_rows_in_range(db, user.id, start_date, today)
+
+    # day -> list of statuses on that day
+    statuses_by_day = {}
+    for dose_log, medication_name in rows:
+        day = dose_log.scheduled_date
+        if day not in statuses_by_day:
+            statuses_by_day[day] = []
+        statuses_by_day[day].append(dose_log.status)
+
+    streak = 0
+    for day_number in range(STREAK_MAX_DAYS):
+        day = today - timedelta(days=day_number)
+
+        # A day without doses does not break the streak and does not count
+        if day not in statuses_by_day:
+            continue
+
+        statuses = statuses_by_day[day]
+
+        # A missed or skipped dose ends the streak
+        if "missed" in statuses or "skipped" in statuses:
+            break
+
+        if "pending" in statuses:
+            # Today is not finished yet, so it does not break the streak
+            if day == today:
+                continue
+            break
+
+        # Every dose of this day was taken
+        streak = streak + 1
+
+    return streak
+
+
+def get_adherence_report(
+    db: Session, user: User, period: str, end_date: date | None
+) -> AdherenceReport:
+    start_date, end_date = get_period_dates(user, period, end_date)
+    day_count = (end_date - start_date).days + 1
 
     rows = report_repository.get_dose_rows_in_range(
         db, user.id, start_date, end_date
@@ -152,11 +277,7 @@ def get_adherence_report(
         total_missed = total_missed + counts["missed"]
         total_pending = total_pending + counts["pending"]
 
-    # Pending doses are not counted, because they are not decided yet
     decided = total_taken + total_skipped + total_missed
-    adherence_percent = None
-    if decided > 0:
-        adherence_percent = round(total_taken * 100 / decided, 1)
 
     return AdherenceReport(
         period=period,
@@ -167,6 +288,8 @@ def get_adherence_report(
         missed=total_missed,
         pending=total_pending,
         total=decided + total_pending,
-        adherence_percent=adherence_percent,
+        adherence_percent=make_percent(total_taken, total_skipped, total_missed),
         days=days,
+        by_medication=make_medication_stats(rows),
+        streak_days=get_streak_days(db, user),
     )
