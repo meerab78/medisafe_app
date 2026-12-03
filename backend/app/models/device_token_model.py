@@ -18,3 +18,9 @@ class DeviceToken(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # App version, for example "1.2.0" (optional)
+    app_version: Mapped[str | None] = mapped_column(String(20))
+    # The last time the app registered this token. Tokens not seen for 60 days are removed.
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

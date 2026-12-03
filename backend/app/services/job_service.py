@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.repositories import caregiver_repository, dose_repository
+from app.repositories import caregiver_repository, device_repository, dose_repository
 from app.schemas.job_schema import MissedDoseJobResponse
 from app.services import dose_service, notification_service
 from app.utils.timezone_util import get_today_for_timezone
@@ -19,6 +19,9 @@ MAX_USERS_PER_RUN = 200
 
 # The alert text shows at most this many medicine names
 MAX_NAMES_IN_ALERT = 3
+
+# Phones that have not opened the app for this many days lose their push token
+DEVICE_MAX_UNUSED_DAYS = 60
 
 
 def create_todays_doses(db: Session):
@@ -107,6 +110,11 @@ def send_missed_alerts(db: Session, missed_by_patient):
     return alerts_sent
 
 
+def remove_old_devices(db: Session) -> int:
+    before = datetime.now(timezone.utc) - timedelta(days=DEVICE_MAX_UNUSED_DAYS)
+    return device_repository.delete_devices_not_seen_since(db, before)
+
+
 def mark_missed_doses(db: Session):
     # Step 1: make sure today's doses exist, even if nobody opened the app
     create_todays_doses(db)
@@ -131,6 +139,15 @@ def mark_missed_doses(db: Session):
         alerts_sent = send_missed_alerts(db, missed_by_patient)
     except Exception:
         logger.exception("Failed to send missed dose alerts")
+        db.rollback()
+
+    # Step 4: remove push tokens of phones not seen for a long time
+    try:
+        removed = remove_old_devices(db)
+        if removed > 0:
+            logger.info("Removed %s old device tokens", removed)
+    except Exception:
+        logger.exception("Failed to remove old device tokens")
         db.rollback()
 
     return MissedDoseJobResponse(

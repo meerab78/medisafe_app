@@ -8,6 +8,8 @@ ALLOWED_PLATFORMS = ["android", "ios", "web"]
 class DeviceRegister(BaseModel):
     fcm_token: str = Field(min_length=10, max_length=500)
     platform: str
+    # Optional. Example: "1.2.0"
+    app_version: str | None = Field(default=None, max_length=20)
 
     @field_validator("fcm_token")
     @classmethod
@@ -22,6 +24,16 @@ class DeviceRegister(BaseModel):
         if value not in ALLOWED_PLATFORMS:
             allowed_text = ", ".join(ALLOWED_PLATFORMS)
             raise ValueError("Platform must be one of: " + allowed_text)
+        return value
+
+    @field_validator("app_version")
+    @classmethod
+    def clean_app_version(cls, value):
+        if value is None:
+            return None
+        value = value.strip()
+        if value == "":
+            return None
         return value
 
 
@@ -40,3 +52,5 @@ class DeviceResponse(BaseModel):
     id: int
     platform: str
     created_at: datetime
+    app_version: str | None = None
+    last_seen_at: datetime | None = None

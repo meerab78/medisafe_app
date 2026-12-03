@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -8,6 +10,7 @@ from app.schemas.device_schema import DeviceRegister, DeviceUnregister
 
 
 def register_device(db: Session, user: User, data: DeviceRegister):
+    now = datetime.now(timezone.utc)
     existing = device_repository.get_device_by_token(db, data.fcm_token)
 
     if existing is not None:
@@ -15,12 +18,18 @@ def register_device(db: Session, user: User, data: DeviceRegister):
         # (The same phone may now be logged in with a different account.)
         existing.user_id = user.id
         existing.platform = data.platform
+        existing.last_seen_at = now
+        # Keep the old version if the app did not send one
+        if data.app_version is not None:
+            existing.app_version = data.app_version
         return device_repository.save_device(db, existing)
 
     device = DeviceToken(
         user_id=user.id,
         fcm_token=data.fcm_token,
         platform=data.platform,
+        app_version=data.app_version,
+        last_seen_at=now,
     )
     return device_repository.save_device(db, device)
 
