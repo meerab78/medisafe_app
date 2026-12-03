@@ -18,12 +18,15 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    full_name: str = Field(min_length=2, max_length=100)
-    timezone: str = Field(min_length=1, max_length=50)
+    # Both fields are optional. Only the fields that are sent are changed.
+    full_name: str | None = Field(default=None, min_length=2, max_length=100)
+    timezone: str | None = Field(default=None, min_length=1, max_length=50)
 
     @field_validator("timezone")
     @classmethod
     def check_timezone(cls, value):
+        if value is None:
+            return None
         return validate_timezone_name(value)
 
 

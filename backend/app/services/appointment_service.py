@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -73,15 +73,39 @@ def create_appointment(db: Session, user: User, data: AppointmentCreate):
     return make_response(saved, user)
 
 
-def list_appointments(db: Session, user: User, when: str):
+def list_appointments(
+    db: Session, user: User, when: str, from_date=None, to_date=None
+):
     now = datetime.now(timezone.utc)
-    appointments = appointment_repository.get_appointments(db, user.id, when, now)
+
+    if from_date is not None or to_date is not None:
+        # A date range is given, so "when" is ignored
+        if from_date is not None and to_date is not None and from_date > to_date:
+            raise HTTPException(
+                status_code=400, detail="From date must not be after to date"
+            )
+
+        zone = get_zone(user.timezone)
+        start = None
+        end = None
+        if from_date is not None:
+            start = datetime.combine(from_date, time.min, tzinfo=zone)
+            start = start.astimezone(timezone.utc)
+        if to_date is not None:
+            # The end day is included, so we stop at the start of the next day
+            next_day = to_date + timedelta(days=1)
+            end = datetime.combine(next_day, time.min, tzinfo=zone)
+            end = end.astimezone(timezone.utc)
+        appointments = appointment_repository.get_appointments_between(
+            db, user.id, start, end
+        )
+    else:
+        appointments = appointment_repository.get_appointments(db, user.id, when, now)
 
     result = []
     for appointment in appointments:
         result.append(make_response(appointment, user))
     return result
-
 
 def get_appointment(db: Session, user: User, appointment_id: int):
     appointment = get_appointment_or_404(db, user, appointment_id)

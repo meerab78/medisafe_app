@@ -99,6 +99,10 @@ def update_medication_with_schedule(
     medication.stock_quantity = data.stock_quantity
     medication.low_stock_threshold = data.low_stock_threshold
     medication.is_active = data.is_active
+    if data.is_active:
+        medication.stopped_at = None
+    elif medication.stopped_at is None:
+        medication.stopped_at = get_today_for_timezone(user.timezone)
     medication_repository.add_medication(db, medication)
 
     # Doses that have not happened yet belong to the old schedule

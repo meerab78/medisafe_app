@@ -44,3 +44,12 @@ def save_appointment(db: Session, appointment: Appointment) -> Appointment:
 def delete_appointment(db: Session, appointment: Appointment) -> None:
     db.delete(appointment)
     db.commit()
+
+def get_appointments_between(db: Session, user_id: int, start, end):
+    query = select(Appointment).where(Appointment.user_id == user_id)
+    if start is not None:
+        query = query.where(Appointment.appointment_at >= start)
+    if end is not None:
+        query = query.where(Appointment.appointment_at < end)
+    query = query.order_by(Appointment.appointment_at)
+    return list(db.scalars(query).all())

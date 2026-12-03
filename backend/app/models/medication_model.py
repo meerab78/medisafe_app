@@ -32,3 +32,5 @@ class Medication(Base):
     stock_quantity: Mapped[int] = mapped_column(default=0)
     low_stock_threshold: Mapped[int] = mapped_column(default=5)
     is_active: Mapped[bool] = mapped_column(default=True)
+    # The day the medicine was stopped (deleted). Empty while it is active.
+    stopped_at: Mapped[date | None]

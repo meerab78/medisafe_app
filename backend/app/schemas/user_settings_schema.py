@@ -1,12 +1,15 @@
 from pydantic import BaseModel, field_validator
 
-from app.core.user_settings_options import SNOOZE_OPTIONS
+from app.core.user_settings_options import SNOOZE_OPTIONS, get_language_values
 
 
 class UserSettingsUpdate(BaseModel):
     reminders_enabled: bool
     snooze_minutes: int
     refill_alerts_enabled: bool
+    # These two are optional. If they are left out, the old value stays.
+    language: str | None = None
+    show_names_on_lock_screen: bool | None = None
 
     @field_validator("snooze_minutes")
     @classmethod
@@ -18,10 +21,23 @@ class UserSettingsUpdate(BaseModel):
             raise ValueError("Snooze minutes must be one of: " + ", ".join(texts))
         return value
 
+    @field_validator("language")
+    @classmethod
+    def check_language(cls, value):
+        if value is None:
+            return None
+        allowed_values = get_language_values()
+        if value not in allowed_values:
+            raise ValueError("Language must be one of: " + ", ".join(allowed_values))
+        return value
+
 
 class UserSettingsResponse(BaseModel):
     reminders_enabled: bool
     snooze_minutes: int
     refill_alerts_enabled: bool
-    # The app uses this list to build its snooze dropdown
+    language: str
+    show_names_on_lock_screen: bool
+    # The app uses these lists to build its dropdowns
     snooze_options: list[int]
+    language_options: list[dict]

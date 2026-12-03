@@ -8,8 +8,10 @@ from app.schemas.user_schema import ChangePasswordRequest, DeleteAccountRequest,
 
 
 def update_profile(db: Session, current_user: User, profile_data: UserUpdate) -> User:
-    current_user.full_name = profile_data.full_name
-    current_user.timezone = profile_data.timezone
+    if profile_data.full_name is not None:
+        current_user.full_name = profile_data.full_name
+    if profile_data.timezone is not None:
+        current_user.timezone = profile_data.timezone
     return user_repository.save_user(db, current_user)
 
 

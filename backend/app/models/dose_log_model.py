@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -10,6 +10,8 @@ class DoseLog(Base):
     __tablename__ = "dose_logs"
     __table_args__ = (
         UniqueConstraint("schedule_time_id", "scheduled_date"),
+        # Makes the missed-dose job fast
+        Index("ix_dose_logs_status_scheduled_at", "status", "scheduled_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

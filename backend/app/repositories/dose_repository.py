@@ -186,3 +186,33 @@ def get_dose_extras(db: Session, dose_ids):
             dose_amount = 1
         extras[row[0]] = {"dosage": row[1], "dose_amount": dose_amount}
     return extras
+
+def release_dose(db: Session, dose_id: int):
+    # Puts a taken or skipped dose back to pending. Returns 1 if it was changed.
+    statement = update(DoseLog).where(
+        DoseLog.id == dose_id,
+        DoseLog.status.in_(["taken", "skipped"]),
+    )
+    statement = statement.values(status="pending", taken_at=None)
+    statement = statement.execution_options(synchronize_session=False)
+    result = db.execute(statement)
+    return result.rowcount
+
+
+def add_stock_in_database(db: Session, medication_id: int, amount: int):
+    statement = update(Medication).where(Medication.id == medication_id)
+    statement = statement.values(stock_quantity=Medication.stock_quantity + amount)
+    statement = statement.execution_options(synchronize_session=False)
+    db.execute(statement)
+
+
+def get_medications_by_ids(db: Session, medication_ids):
+    # Returns a dictionary: medication id -> medication
+    medications = {}
+    if len(medication_ids) == 0:
+        return medications
+
+    query = select(Medication).where(Medication.id.in_(medication_ids))
+    for medication in db.scalars(query).all():
+        medications[medication.id] = medication
+    return medications

@@ -1,5 +1,5 @@
 from typing import Literal
-
+from datetime import date
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
@@ -30,10 +30,14 @@ def create_appointment(
 @router.get("", response_model=ApiResponse[list[AppointmentResponse]])
 def list_appointments(
     when: Literal["upcoming", "past", "all"] = Query(default="upcoming"),
+    from_date: date | None = Query(default=None, alias="from"),
+    to_date: date | None = Query(default=None, alias="to"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    appointments = appointment_service.list_appointments(db, current_user, when)
+    appointments = appointment_service.list_appointments(
+        db, current_user, when, from_date, to_date
+    )
     return ApiResponse(message="Appointments fetched successfully", data=appointments)
 
 

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -133,3 +133,17 @@ class MedicationResponse(BaseModel):
     stock_quantity: int
     low_stock_threshold: int
     is_active: bool
+    stopped_at: date | None = None
+
+class ScheduleSummary(BaseModel):
+    schedule_type: str
+    days_of_week: list[int] | None
+    interval_days: int | None
+    # Example: ["08:00", "20:00"]
+    times: list[str]
+
+
+class MedicationListItem(MedicationResponse):
+    schedule_summary: ScheduleSummary | None = None
+    next_dose_at: datetime | None = None
+    days_left: int | None = None

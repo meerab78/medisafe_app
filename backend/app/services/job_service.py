@@ -37,11 +37,17 @@ def create_todays_doses(db: Session):
 
 
 def collect_missed_by_patient(db: Session, doses):
+    # One query for all medications, instead of one query for every dose
+    medication_ids = []
+    for dose in doses:
+        if dose.medication_id not in medication_ids:
+            medication_ids.append(dose.medication_id)
+    medications = dose_repository.get_medications_by_ids(db, medication_ids)
+
     # Returns a dictionary: patient id -> {"count": number of doses, "names": medicine names}
     missed_by_patient = {}
-
     for dose in doses:
-        medication = dose_repository.get_medication_by_id_any(db, dose.medication_id)
+        medication = medications.get(dose.medication_id)
         if medication is None:
             continue
 

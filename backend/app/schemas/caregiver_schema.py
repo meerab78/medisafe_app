@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 
 class CaregiverInvite(BaseModel):
@@ -28,6 +28,12 @@ class CaregiverResponse(BaseModel):
     receive_missed_alerts: bool
     created_at: datetime
 
+class TodaySummary(BaseModel):
+    total: int
+    taken: int
+    skipped: int
+    missed: int
+    pending: int
 
 class PatientResponse(BaseModel):
     # What the CAREGIVER sees about a patient (id is the link id)
@@ -40,7 +46,7 @@ class PatientResponse(BaseModel):
     can_view_health: bool
     receive_missed_alerts: bool
     created_at: datetime
-
+    today: TodaySummary | None = None
 
 class InvitationResponse(BaseModel):
     # What the INVITED person sees before accepting
@@ -51,3 +57,20 @@ class InvitationResponse(BaseModel):
     can_view_health: bool
     receive_missed_alerts: bool
     created_at: datetime
+
+class CaregiverCodeCreate(BaseModel):
+    can_view_medications: bool = True
+    can_view_health: bool = False
+    receive_missed_alerts: bool = True
+
+
+class CaregiverCodeResponse(BaseModel):
+    code: str
+    expires_at: datetime
+    can_view_medications: bool
+    can_view_health: bool
+    receive_missed_alerts: bool
+
+
+class JoinRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6)

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -155,7 +155,26 @@ def reduce_stock(medication, dose_amount):
     medication.stock_quantity = new_stock
 
 
-def mark_dose(db: Session, user: User, dose_id: int, new_status: str):
+def make_taken_time(user: User, taken_at):
+    # No time given: use now
+    if taken_at is None:
+        return datetime.now(timezone.utc)
+
+    # A time without timezone is the user's own local time
+    if taken_at.tzinfo is None:
+        taken_at = taken_at.replace(tzinfo=get_zone(user.timezone))
+    taken_at = taken_at.astimezone(timezone.utc)
+
+    # A few minutes of difference between the phone and the server is allowed
+    limit = datetime.now(timezone.utc) + timedelta(minutes=5)
+    if taken_at > limit:
+        raise HTTPException(
+            status_code=400, detail="Taken time cannot be in the future"
+        )
+    return taken_at
+
+
+def mark_dose(db: Session, user: User, dose_id: int, new_status: str, taken_at=None):
     dose = dose_repository.get_dose_by_id(db, dose_id, user.id)
     if dose is None:
         raise HTTPException(status_code=404, detail="Dose not found")
@@ -175,13 +194,13 @@ def mark_dose(db: Session, user: User, dose_id: int, new_status: str):
             db, dose.schedule_time_id
         )
 
-    taken_at = None
+    taken_time = None
     if new_status == "taken":
-        taken_at = datetime.now(timezone.utc)
+        taken_time = make_taken_time(user, taken_at)
 
     # The database changes the status only if the dose is still pending or missed.
     # If two requests arrive together, only one of them can win.
-    changed = dose_repository.claim_dose(db, dose.id, new_status, taken_at)
+    changed = dose_repository.claim_dose(db, dose.id, new_status, taken_time)
     if changed == 0:
         db.rollback()
         db.refresh(dose)
@@ -197,6 +216,53 @@ def mark_dose(db: Session, user: User, dose_id: int, new_status: str):
         dose_repository.reduce_stock_in_database(db, medication.id, dose_amount)
 
     # The dose and the stock are saved together
+    dose_repository.commit(db)
+
+    db.refresh(dose)
+    db.refresh(medication)
+    return make_dose_response(dose, medication, schedule_time)
+
+
+def undo_dose(db: Session, user: User, dose_id: int):
+    dose = dose_repository.get_dose_by_id(db, dose_id, user.id)
+    if dose is None:
+        raise HTTPException(status_code=404, detail="Dose not found")
+
+    if dose.status != "taken" and dose.status != "skipped":
+        raise HTTPException(
+            status_code=400,
+            detail="Only a taken or skipped dose can be undone",
+        )
+
+    # Only doses of today and yesterday can be undone
+    today = get_today_for_timezone(user.timezone)
+    oldest_day = today - timedelta(days=1)
+    if dose.scheduled_date < oldest_day:
+        raise HTTPException(status_code=400, detail="This dose is too old to undo")
+
+    medication = medication_repository.get_medication_by_id(
+        db, dose.medication_id, user.id
+    )
+    schedule_time = None
+    if dose.schedule_time_id is not None:
+        schedule_time = dose_repository.get_schedule_time_by_id(
+            db, dose.schedule_time_id
+        )
+
+    previous_status = dose.status
+
+    changed = dose_repository.release_dose(db, dose.id)
+    if changed == 0:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="This dose was already changed")
+
+    # A taken dose used up tablets, so they are given back
+    if previous_status == "taken":
+        amount = 1
+        if schedule_time is not None:
+            amount = schedule_time.dose_amount
+        dose_repository.add_stock_in_database(db, medication.id, amount)
+
     dose_repository.commit(db)
 
     db.refresh(dose)

@@ -5,6 +5,7 @@ from app.models.medication_model import Medication
 from app.models.user_model import User
 from app.repositories import medication_repository
 from app.schemas.medication_schema import MedicationCreate, MedicationUpdate
+from app.utils.timezone_util import get_today_for_timezone
 
 
 def create_medication(db: Session, user: User, data: MedicationCreate):
@@ -70,6 +71,10 @@ def update_medication(
     medication.stock_quantity = data.stock_quantity
     medication.low_stock_threshold = data.low_stock_threshold
     medication.is_active = data.is_active
+    if data.is_active:
+        medication.stopped_at = None
+    elif medication.stopped_at is None:
+        medication.stopped_at = get_today_for_timezone(user.timezone)
 
     return medication_repository.save_medication(db, medication)
 
@@ -78,4 +83,6 @@ def delete_medication(db: Session, user: User, medication_id: int):
     # Soft delete: keep the row (and its history), only mark it inactive
     medication = get_medication(db, user, medication_id)
     medication.is_active = False
+    if medication.stopped_at is None:
+        medication.stopped_at = get_today_for_timezone(user.timezone)
     medication_repository.save_medication(db, medication)

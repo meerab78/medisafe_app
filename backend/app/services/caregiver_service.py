@@ -5,16 +5,17 @@ from sqlalchemy.orm import Session
 from app.core.caregiver_options import MAX_CAREGIVERS_PER_PATIENT
 from app.models.caregiver_link_model import CaregiverLink
 from app.models.user_model import User
-from app.repositories import caregiver_repository
+from app.repositories import caregiver_repository, dose_repository
 from app.schemas.caregiver_schema import (
     CaregiverInvite,
     CaregiverPermissionsUpdate,
     CaregiverResponse,
     InvitationResponse,
     PatientResponse,
+    TodaySummary,
 )
 from app.services import notification_service
-
+from app.utils.timezone_util import get_today_for_timezone
 logger = logging.getLogger(__name__)
 
 
@@ -212,12 +213,41 @@ def reject_invitation(db: Session, user: User, link_id: int):
 # ---------------- Caregiver side ----------------
 
 
+def make_today_summary(db: Session, patient: User):
+    today = get_today_for_timezone(patient.timezone)
+    rows = dose_repository.get_doses_for_day(db, patient.id, today)
+
+    taken = 0
+    skipped = 0
+    missed = 0
+    pending = 0
+    for row in rows:
+        status_text = row[0].status
+        if status_text == "taken":
+            taken = taken + 1
+        elif status_text == "skipped":
+            skipped = skipped + 1
+        elif status_text == "missed":
+            missed = missed + 1
+        elif status_text == "pending":
+            pending = pending + 1
+
+    return TodaySummary(
+        total=len(rows), taken=taken, skipped=skipped, missed=missed, pending=pending
+    )
+
+
 def list_my_patients(db: Session, user: User):
     links = caregiver_repository.get_patients_by_caregiver(db, user.id)
 
     result = []
     for link in links:
-        result.append(make_patient_response(db, link))
+        response = make_patient_response(db, link)
+        # The today summary is shown only if the caregiver may see medications
+        if link.can_view_medications:
+            patient = caregiver_repository.find_user_by_id(db, link.patient_id)
+            response.today = make_today_summary(db, patient)
+        result.append(response)
     return result
 
 

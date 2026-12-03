@@ -28,3 +28,8 @@ class TodayResponse(BaseModel):
     skipped: int
     missed: int
     doses: list[DoseResponse]
+
+
+class TakeDoseRequest(BaseModel):
+    # The time the medicine was really taken. Leave it out to use the current time.
+    taken_at: datetime | None = None

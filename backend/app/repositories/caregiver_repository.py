@@ -1,8 +1,9 @@
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.caregiver_link_model import CaregiverLink
 from app.models.user_model import User
+from app.models.caregiver_invite_code_model import CaregiverInviteCode
 
 
 def find_user_by_email(db: Session, email: str):
@@ -87,3 +88,32 @@ def get_alert_caregiver_ids(db: Session, patient_id: int):
         if link.caregiver_id is not None:
             caregiver_ids.append(link.caregiver_id)
     return caregiver_ids
+
+def get_code(db: Session, code: str):
+    query = select(CaregiverInviteCode).where(CaregiverInviteCode.code == code)
+    return db.scalar(query)
+
+
+def count_active_codes(db: Session, patient_id: int, now):
+    query = select(func.count(CaregiverInviteCode.id)).where(
+        CaregiverInviteCode.patient_id == patient_id,
+        CaregiverInviteCode.expires_at > now,
+    )
+    return db.scalar(query)
+
+
+def save_code(db: Session, code_row: CaregiverInviteCode):
+    db.add(code_row)
+    db.commit()
+    db.refresh(code_row)
+    return code_row
+
+
+def delete_code(db: Session, code_row: CaregiverInviteCode):
+    db.delete(code_row)
+    db.commit()
+
+
+def delete_expired_codes(db: Session, now):
+    db.execute(delete(CaregiverInviteCode).where(CaregiverInviteCode.expires_at <= now))
+    db.commit()

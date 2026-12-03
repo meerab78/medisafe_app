@@ -6,11 +6,13 @@ from app.database.connection import get_db
 from app.models.user_model import User
 from app.schemas.medication_schema import (
     MedicationCreate,
+    MedicationListItem,
     MedicationResponse,
     MedicationUpdate,
 )
 from app.schemas.response_schema import ApiResponse
 from app.services import medication_service
+from app.services import medication_list_service, medication_service
 
 router = APIRouter(prefix="/medications", tags=["Medications"])
 
@@ -28,7 +30,7 @@ def create_medication(
     )
 
 
-@router.get("", response_model=ApiResponse[list[MedicationResponse]])
+@router.get("", response_model=ApiResponse[list[MedicationListItem]])
 def list_medications(
     search: str | None = Query(default=None),
     is_active: bool | None = Query(default=None),
@@ -36,16 +38,10 @@ def list_medications(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    medications = medication_service.list_medications(
+    items = medication_list_service.list_medication_items(
         db, current_user, is_active, search, medication_type
     )
-
-    result = []
-    for medication in medications:
-        result.append(MedicationResponse.model_validate(medication))
-
-    return ApiResponse(message="Medications fetched successfully", data=result)
-
+    return ApiResponse(message="Medications fetched successfully", data=items)
 
 @router.get("/{medication_id}", response_model=ApiResponse[MedicationResponse])
 def get_medication(
