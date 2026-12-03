@@ -33,3 +33,9 @@ class TodayResponse(BaseModel):
 class TakeDoseRequest(BaseModel):
     # The time the medicine was really taken. Leave it out to use the current time.
     taken_at: datetime | None = None
+
+
+class TakeDueResponse(BaseModel):
+    # How many doses were marked as taken
+    taken: int
+    doses: list[DoseResponse]

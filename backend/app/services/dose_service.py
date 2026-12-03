@@ -7,9 +7,14 @@ from sqlalchemy.orm import Session
 from app.models.dose_log_model import DoseLog
 from app.models.user_model import User
 from app.repositories import dose_repository, medication_repository, schedule_repository
-from app.schemas.dose_schema import DoseResponse, TodayResponse
+from app.schemas.dose_schema import DoseResponse, TakeDueResponse, TodayResponse
 from app.services import schedule_service
 from app.utils.timezone_util import get_today_for_timezone, get_zone
+
+# How many days back the user can open (to fix a forgotten dose)
+MAX_PAST_DAYS = 7
+# "Take all due" also takes doses that come in the next 30 minutes
+DUE_WINDOW_MINUTES = 30
 
 
 def schedule_runs_on_day(schedule, medication, day):
@@ -33,7 +38,8 @@ def schedule_runs_on_day(schedule, medication, day):
     return False
 
 
-def generate_doses_for_day(db: Session, user: User, day):
+def generate_doses_for_day(db: Session, user: User, day, new_status="pending"):
+    # new_status is "pending" for today, and "missed" for a past day
     zone = get_zone(user.timezone)
     rows = dose_repository.get_active_schedules_for_day(db, user.id, day)
 
@@ -69,7 +75,7 @@ def generate_doses_for_day(db: Session, user: User, day):
                 schedule_time_id=schedule_time.id,
                 scheduled_date=day,
                 scheduled_at=scheduled_at,
-                status="pending",
+                status=new_status,
             )
             dose_repository.add_dose(db, dose)
 
@@ -106,13 +112,11 @@ def make_dose_response(dose, medication, schedule_time):
     )
 
 
-def get_today(db: Session, user: User):
-    today = get_today_for_timezone(user.timezone)
+def get_day_doses(db: Session, user: User, day, new_status="pending"):
+    # Create the doses of this day if they do not exist yet
+    generate_doses_for_day(db, user, day, new_status)
 
-    # Create today's doses if they do not exist yet
-    generate_doses_for_day(db, user, today)
-
-    rows = dose_repository.get_doses_for_day(db, user.id, today)
+    rows = dose_repository.get_doses_for_day(db, user.id, day)
 
     doses = []
     pending = 0
@@ -136,7 +140,7 @@ def get_today(db: Session, user: User):
             missed = missed + 1
 
     return TodayResponse(
-        day=today,
+        day=day,
         timezone=user.timezone,
         total=len(doses),
         pending=pending,
@@ -145,6 +149,31 @@ def get_today(db: Session, user: User):
         missed=missed,
         doses=doses,
     )
+
+
+def get_today(db: Session, user: User):
+    today = get_today_for_timezone(user.timezone)
+    return get_day_doses(db, user, today)
+
+
+def get_doses_for_date(db: Session, user: User, day):
+    today = get_today_for_timezone(user.timezone)
+
+    if day > today:
+        raise HTTPException(status_code=400, detail="Date cannot be in the future")
+
+    oldest_day = today - timedelta(days=MAX_PAST_DAYS)
+    if day < oldest_day:
+        raise HTTPException(
+            status_code=400,
+            detail="You can only open the last " + str(MAX_PAST_DAYS) + " days",
+        )
+
+    if day == today:
+        return get_day_doses(db, user, day)
+
+    # A past day: doses that were never created are already missed
+    return get_day_doses(db, user, day, "missed")
 
 
 def reduce_stock(medication, dose_amount):
@@ -221,6 +250,38 @@ def mark_dose(db: Session, user: User, dose_id: int, new_status: str, taken_at=N
     db.refresh(dose)
     db.refresh(medication)
     return make_dose_response(dose, medication, schedule_time)
+
+
+def take_due_doses(db: Session, user: User):
+    today = get_today_for_timezone(user.timezone)
+    generate_doses_for_day(db, user, today)
+
+    limit = datetime.now(timezone.utc) + timedelta(minutes=DUE_WINDOW_MINUTES)
+    rows = dose_repository.get_doses_for_day(db, user.id, today)
+
+    # First find the doses whose time has come
+    due_ids = []
+    for row in rows:
+        dose = row[0]
+        if dose.status != "pending" and dose.status != "missed":
+            continue
+
+        scheduled_at = dose.scheduled_at
+        if scheduled_at.tzinfo is None:
+            scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+        if scheduled_at <= limit:
+            due_ids.append(dose.id)
+
+    # Then take them one by one (stock goes down for each)
+    taken_doses = []
+    for dose_id in due_ids:
+        try:
+            taken_doses.append(mark_dose(db, user, dose_id, "taken"))
+        except HTTPException:
+            # Another request changed this dose at the same moment, so we skip it
+            continue
+
+    return TakeDueResponse(taken=len(taken_doses), doses=taken_doses)
 
 
 def undo_dose(db: Session, user: User, dose_id: int):
