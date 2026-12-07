@@ -1,11 +1,14 @@
 import json
 import logging
+from datetime import datetime
+
 import firebase_admin
 from firebase_admin import credentials, exceptions, messaging
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.repositories import device_repository
+from app.repositories import device_repository, user_repository, user_settings_repository
+from app.utils.timezone_util import get_zone
 
 logger = logging.getLogger(__name__)
 
@@ -54,9 +57,43 @@ def send_push_to_token(fcm_token: str, title: str, body: str, data: dict | None 
         return "failed"
 
 
+def is_in_quiet_hours(now_time, start, end) -> bool:
+    # Quiet hours are off
+    if start is None or end is None or start == end:
+        return False
+
+    # Same day, for example 13:00 to 15:00
+    if start < end:
+        return start <= now_time < end
+
+    # Over midnight, for example 22:00 to 07:00
+    return now_time >= start or now_time < end
+
+
+def is_quiet_time_for_user(db: Session, user_id: int) -> bool:
+    user_settings = user_settings_repository.get_settings_by_user(db, user_id)
+    if user_settings is None:
+        return False
+
+    user = user_repository.get_user_by_id(db, user_id)
+    if user is None:
+        return False
+
+    # The user's own clock time right now
+    now_time = datetime.now(get_zone(user.timezone)).time()
+    return is_in_quiet_hours(
+        now_time, user_settings.quiet_hours_start, user_settings.quiet_hours_end
+    )
+
+
 def send_push_to_user(
     db: Session, user_id: int, title: str, body: str, data: dict | None = None
 ) -> int:
+    # No push during the user's quiet hours
+    if is_quiet_time_for_user(db, user_id):
+        logger.info("Quiet hours. Push notification skipped.")
+        return 0
+
     tokens = device_repository.list_fcm_tokens_for_user(db, user_id)
     sent_count = 0
 

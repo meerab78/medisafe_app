@@ -1,3 +1,4 @@
+from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -32,6 +33,8 @@ def make_response(settings: UserSettings):
         refill_alerts_enabled=settings.refill_alerts_enabled,
         language=settings.language,
         show_names_on_lock_screen=settings.show_names_on_lock_screen,
+        quiet_hours_start=settings.quiet_hours_start,
+        quiet_hours_end=settings.quiet_hours_end,
         snooze_options=SNOOZE_OPTIONS,
         language_options=LANGUAGE_OPTIONS,
     )
@@ -52,6 +55,25 @@ def update_settings(db: Session, user: User, data: UserSettingsUpdate):
         settings.language = data.language
     if data.show_names_on_lock_screen is not None:
         settings.show_names_on_lock_screen = data.show_names_on_lock_screen
+
+    # Quiet hours change only if the app sent them (null means "turn off")
+    if "quiet_hours_start" in data.model_fields_set:
+        settings.quiet_hours_start = data.quiet_hours_start
+    if "quiet_hours_end" in data.model_fields_set:
+        settings.quiet_hours_end = data.quiet_hours_end
+
+    start = settings.quiet_hours_start
+    end = settings.quiet_hours_end
+    if (start is None) != (end is None):
+        user_settings_repository.rollback(db)
+        raise HTTPException(
+            status_code=400, detail="Set both quiet hours start and end"
+        )
+    if start is not None and start == end:
+        user_settings_repository.rollback(db)
+        raise HTTPException(
+            status_code=400, detail="Quiet hours start and end must be different"
+        )
 
     saved = user_settings_repository.save_settings(db, settings)
     return make_response(saved)

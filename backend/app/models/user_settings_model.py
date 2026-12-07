@@ -1,3 +1,5 @@
+from datetime import date, time
+
 from sqlalchemy import ForeignKey, String, true
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,3 +23,11 @@ class UserSettings(Base):
     show_names_on_lock_screen: Mapped[bool] = mapped_column(
         default=True, server_default=true()
     )
+    # No push messages from the server between these two times (user's own time).
+    # Both empty = quiet hours are off. Example: 22:00 to 07:00
+    quiet_hours_start: Mapped[time | None]
+    quiet_hours_end: Mapped[time | None]
+    # The day the last low-stock push was sent (so it is sent once a day)
+    last_low_stock_alert_on: Mapped[date | None]
+    # The day the last caregiver summary was sent (so it is sent once a day)
+    last_summary_alert_on: Mapped[date | None]
