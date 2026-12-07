@@ -12,3 +12,4 @@ from app.models.appointment_model import Appointment
 from app.models.login_attempt_model import LoginAttempt  # noqa: F401
 from app.models.caregiver_invite_code_model import CaregiverInviteCode  # noqa: F401
 from app.models.health_measurement_model import HealthMeasurement  # noqa: F401
+from app.models.appointment_medication_model import AppointmentMedication  # noqa: F401

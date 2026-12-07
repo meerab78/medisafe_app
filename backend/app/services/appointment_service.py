@@ -5,9 +5,14 @@ from sqlalchemy.orm import Session
 
 from app.models.appointment_model import Appointment
 from app.models.user_model import User
-from app.repositories import appointment_repository
+from app.repositories import (
+    appointment_medication_repository,
+    appointment_repository,
+    medication_repository,
+)
 from app.schemas.appointment_schema import (
     AppointmentCreate,
+    AppointmentMedicationItem,
     AppointmentResponse,
     AppointmentUpdate,
 )
@@ -21,7 +26,7 @@ def to_utc(value, user: User):
     return value.astimezone(timezone.utc)
 
 
-def make_response(appointment: Appointment, user: User):
+def make_response(appointment: Appointment, user: User, db: Session = None):
     stored_time = appointment.appointment_at
     # Some databases (like SQLite in tests) give back a time without timezone.
     # We always save UTC, so it is safe to treat it as UTC.
@@ -31,6 +36,18 @@ def make_response(appointment: Appointment, user: User):
     # Show the time in the user's own timezone
     local_time = stored_time.astimezone(get_zone(user.timezone))
 
+    # The medicines to bring
+    medications = []
+    if db is not None:
+        rows = appointment_medication_repository.get_medications_for_appointment(
+            db, appointment.id
+        )
+        for medication in rows:
+            item = AppointmentMedicationItem(
+                id=medication.id, name=medication.name, dosage=medication.dosage
+            )
+            medications.append(item)
+
     return AppointmentResponse(
         id=appointment.id,
         title=appointment.title,
@@ -39,7 +56,18 @@ def make_response(appointment: Appointment, user: User):
         appointment_at=local_time,
         remind_before_minutes=appointment.remind_before_minutes,
         notes=appointment.notes,
+        medications=medications,
     )
+
+
+def check_medication_ids(db: Session, user: User, medication_ids):
+    # Every medicine must belong to this user
+    for medication_id in medication_ids:
+        medication = medication_repository.get_medication_by_id(
+            db, medication_id, user.id
+        )
+        if medication is None:
+            raise HTTPException(status_code=404, detail="Medication not found")
 
 
 def get_appointment_or_404(db: Session, user: User, appointment_id: int):
@@ -60,6 +88,12 @@ def create_appointment(db: Session, user: User, data: AppointmentCreate):
             status_code=400, detail="Appointment time must be in the future"
         )
 
+    # Check the medicines first, so nothing is saved if one is wrong
+    medication_ids = data.medication_ids
+    if medication_ids is None:
+        medication_ids = []
+    check_medication_ids(db, user, medication_ids)
+
     appointment = Appointment(
         user_id=user.id,
         title=data.title,
@@ -70,7 +104,13 @@ def create_appointment(db: Session, user: User, data: AppointmentCreate):
         notes=data.notes,
     )
     saved = appointment_repository.save_appointment(db, appointment)
-    return make_response(saved, user)
+
+    if len(medication_ids) > 0:
+        appointment_medication_repository.set_medications_for_appointment(
+            db, saved.id, medication_ids
+        )
+
+    return make_response(saved, user, db)
 
 
 def list_appointments(
@@ -104,18 +144,27 @@ def list_appointments(
 
     result = []
     for appointment in appointments:
-        result.append(make_response(appointment, user))
+        result.append(make_response(appointment, user, db))
     return result
+
 
 def get_appointment(db: Session, user: User, appointment_id: int):
     appointment = get_appointment_or_404(db, user, appointment_id)
-    return make_response(appointment, user)
+    return make_response(appointment, user, db)
 
 
 def update_appointment(
     db: Session, user: User, appointment_id: int, data: AppointmentUpdate
 ):
     appointment = get_appointment_or_404(db, user, appointment_id)
+
+    # The medicine list changes only if the app sent it
+    change_medications = "medication_ids" in data.model_fields_set
+    medication_ids = data.medication_ids
+    if medication_ids is None:
+        medication_ids = []
+    if change_medications:
+        check_medication_ids(db, user, medication_ids)
 
     appointment.title = data.title
     appointment.doctor_name = data.doctor_name
@@ -125,7 +174,13 @@ def update_appointment(
     appointment.notes = data.notes
 
     saved = appointment_repository.save_appointment(db, appointment)
-    return make_response(saved, user)
+
+    if change_medications:
+        appointment_medication_repository.set_medications_for_appointment(
+            db, saved.id, medication_ids
+        )
+
+    return make_response(saved, user, db)
 
 
 def delete_appointment(db: Session, user: User, appointment_id: int):

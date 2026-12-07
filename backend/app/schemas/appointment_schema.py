@@ -5,6 +5,9 @@ from pydantic import BaseModel, Field, field_validator
 from app.core.appointment_options import APPOINTMENT_REMINDERS
 from app.core.medication_options import get_option_values
 
+# At most this many medicines on one appointment
+MAX_MEDICATIONS = 20
+
 
 class AppointmentCreate(BaseModel):
     title: str = Field(min_length=1, max_length=150)
@@ -14,6 +17,8 @@ class AppointmentCreate(BaseModel):
     appointment_at: datetime
     remind_before_minutes: int | None = None
     notes: str | None = None
+    # Medicines to bring. Leave it out to keep the old list (on edit).
+    medication_ids: list[int] | None = Field(default=None, max_length=MAX_MEDICATIONS)
 
     @field_validator("title")
     @classmethod
@@ -49,10 +54,29 @@ class AppointmentCreate(BaseModel):
             )
         return value
 
+    @field_validator("medication_ids")
+    @classmethod
+    def remove_repeated_ids(cls, value):
+        # [3, 3, 7] becomes [3, 7]
+        if value is None:
+            return None
+        result = []
+        for medication_id in value:
+            if medication_id not in result:
+                result.append(medication_id)
+        return result
+
 
 class AppointmentUpdate(AppointmentCreate):
-    # Same fields as create. The whole appointment is replaced.
+    # Same fields as create. The whole appointment is replaced,
+    # except medication_ids: left out means "keep the old list".
     pass
+
+
+class AppointmentMedicationItem(BaseModel):
+    id: int
+    name: str
+    dosage: str
 
 
 class AppointmentResponse(BaseModel):
@@ -63,3 +87,4 @@ class AppointmentResponse(BaseModel):
     appointment_at: datetime
     remind_before_minutes: int | None
     notes: str | None
+    medications: list[AppointmentMedicationItem] = []
