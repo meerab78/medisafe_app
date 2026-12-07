@@ -4,7 +4,12 @@ from sqlalchemy.orm import Session
 from app.core.dependencies import get_current_user
 from app.database.connection import get_db
 from app.models.user_model import User
-from app.schemas.device_schema import DeviceRegister, DeviceResponse, DeviceUnregister
+from app.schemas.device_schema import (
+    DeviceRegister,
+    DeviceResponse,
+    DeviceUnregister,
+    TestPushResponse,
+)
 from app.schemas.response_schema import ApiResponse
 from app.services import device_service
 
@@ -46,3 +51,22 @@ def unregister_device(
 ):
     device_service.unregister_device(db, current_user, data)
     return ApiResponse(message="Device removed successfully")
+
+
+@router.post("/test-push", response_model=ApiResponse[TestPushResponse])
+def send_test_push(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = device_service.send_test_push(db, current_user)
+
+    if result.devices == 0:
+        message = "No device registered. Open the app on a phone first."
+    elif not result.fcm_enabled:
+        message = "Push is switched off on the server (FCM_ENABLED is false)"
+    elif result.sent == 0:
+        message = "Push was not delivered. Check the server logs."
+    else:
+        message = "Test notification sent"
+
+    return ApiResponse(message=message, data=result)

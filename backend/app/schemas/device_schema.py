@@ -54,3 +54,13 @@ class DeviceResponse(BaseModel):
     created_at: datetime
     app_version: str | None = None
     last_seen_at: datetime | None = None
+
+
+
+class TestPushResponse(BaseModel):
+    # Is push switched on on the server (FCM_ENABLED)?
+    fcm_enabled: bool
+    # How many phones this user has registered
+    devices: int
+    # How many phones Firebase accepted the message for
+    sent: int

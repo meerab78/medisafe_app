@@ -1,5 +1,13 @@
-from fastapi import FastAPI
+import logging
+import os
+import time
+import uuid
 
+from fastapi import Request
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.cors import get_cors_origins
+from fastapi import FastAPI
 from app.core.exception_handlers import register_exception_handlers
 from app.routes import (
     auth_routes,
@@ -25,6 +33,48 @@ from app.routes import report_routes
 
 
 app = FastAPI(title="Medisafe API", version="0.1.0")
+
+
+# ---------------- Request logs ----------------
+logging.basicConfig(level=logging.INFO)
+request_logger = logging.getLogger("medisafe.requests")
+
+
+@app.middleware("http")
+async def add_request_id(request: Request, call_next):
+    # Every request gets a short id. The app can also send its own.
+    request_id = request.headers.get("X-Request-ID")
+    if not request_id:
+        request_id = uuid.uuid4().hex[:12]
+
+    started = time.perf_counter()
+    response = await call_next(request)
+    duration_ms = round((time.perf_counter() - started) * 1000)
+
+    response.headers["X-Request-ID"] = request_id
+    # One line per request in the Vercel logs
+    request_logger.info(
+        "%s %s %s %sms id=%s",
+        request.method,
+        request.url.path,
+        response.status_code,
+        duration_ms,
+        request_id,
+    )
+    return response
+
+
+# ---------------- CORS (only for a future web dashboard) ----------------
+# Set CORS_ORIGINS on Vercel, for example: https://my-dashboard.vercel.app
+cors_origins = get_cors_origins(os.environ.get("CORS_ORIGINS"))
+if len(cors_origins) > 0:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Request-ID", "ETag"],
+    )
 
 register_exception_handlers(app)
 

@@ -1,12 +1,12 @@
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-
+from app.utils.timezone_util import get_today_for_timezone, get_zone
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models.user_model import User
 from app.repositories import dose_repository, report_repository
-from app.utils.timezone_util import get_zone
+from app.utils.timezone_util import get_today_for_timezone, get_zone
 from app.schemas.report_schema import (
     AdherenceReport,
     DayStats,
@@ -22,11 +22,8 @@ STREAK_MAX_DAYS = 365
 
 
 def get_user_today(user: User) -> date:
-    try:
-        zone = ZoneInfo(user.timezone)
-    except (KeyError, ValueError):
-        zone = timezone.utc
-    return datetime.now(zone).date()
+    # One shared helper for "today in the user's timezone"
+    return get_today_for_timezone(user.timezone)
 
 
 def check_date_range(start_date: date, end_date: date) -> None:
