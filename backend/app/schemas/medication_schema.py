@@ -147,3 +147,21 @@ class MedicationListItem(MedicationResponse):
     schedule_summary: ScheduleSummary | None = None
     next_dose_at: datetime | None = None
     days_left: int | None = None
+
+
+
+class MedicationPatch(BaseModel):
+    # Every field is optional. Only the fields that are sent are changed.
+    name: str | None = None
+    dosage: str | None = None
+    medication_type: str | None = None
+    route: str | None = None
+    reason: str | None = None
+    icon: str | None = None
+    food_instruction: str | None = None
+    instructions: str | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    stock_quantity: int | None = None
+    low_stock_threshold: int | None = None
+    is_active: bool | None = None

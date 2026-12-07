@@ -7,11 +7,11 @@ from app.models.user_model import User
 from app.schemas.medication_schema import (
     MedicationCreate,
     MedicationListItem,
+    MedicationPatch,
     MedicationResponse,
     MedicationUpdate,
 )
 from app.schemas.response_schema import ApiResponse
-from app.services import medication_service
 from app.services import medication_list_service, medication_service
 
 router = APIRouter(prefix="/medications", tags=["Medications"])
@@ -43,6 +43,7 @@ def list_medications(
     )
     return ApiResponse(message="Medications fetched successfully", data=items)
 
+
 @router.get("/{medication_id}", response_model=ApiResponse[MedicationResponse])
 def get_medication(
     medication_id: int,
@@ -64,6 +65,23 @@ def update_medication(
     current_user: User = Depends(get_current_user),
 ):
     medication = medication_service.update_medication(
+        db, current_user, medication_id, data
+    )
+    return ApiResponse(
+        message="Medication updated successfully",
+        data=MedicationResponse.model_validate(medication),
+    )
+
+
+@router.patch("/{medication_id}", response_model=ApiResponse[MedicationResponse])
+def patch_medication(
+    medication_id: int,
+    data: MedicationPatch,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    # Only the fields that are sent are changed
+    medication = medication_service.patch_medication(
         db, current_user, medication_id, data
     )
     return ApiResponse(

@@ -1,11 +1,29 @@
 from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.models.medication_model import Medication
 from app.models.user_model import User
 from app.repositories import medication_repository
-from app.schemas.medication_schema import MedicationCreate, MedicationUpdate
+from app.schemas.medication_schema import MedicationCreate, MedicationPatch, MedicationUpdate
 from app.utils.timezone_util import get_today_for_timezone
+
+# The fields a medicine has (used by the partial update)
+MEDICATION_FIELDS = [
+    "name",
+    "dosage",
+    "medication_type",
+    "route",
+    "reason",
+    "icon",
+    "food_instruction",
+    "instructions",
+    "start_date",
+    "end_date",
+    "stock_quantity",
+    "low_stock_threshold",
+    "is_active",
+]
 
 
 def create_medication(db: Session, user: User, data: MedicationCreate):
@@ -77,6 +95,32 @@ def update_medication(
         medication.stopped_at = get_today_for_timezone(user.timezone)
 
     return medication_repository.save_medication(db, medication)
+
+
+def patch_medication(
+    db: Session, user: User, medication_id: int, data: MedicationPatch
+):
+    medication = get_medication(db, user, medication_id)
+
+    # 1. Start from the values the medicine has now
+    values = {}
+    for field in MEDICATION_FIELDS:
+        values[field] = getattr(medication, field)
+
+    # 2. Put in only the fields the app sent
+    for field in data.model_fields_set:
+        values[field] = getattr(data, field)
+
+    # 3. Check the result with the same rules as a full update
+    try:
+        full_data = MedicationUpdate(**values)
+    except ValidationError as error:
+        first_error = error.errors()[0]
+        message = first_error["msg"].replace("Value error, ", "")
+        raise HTTPException(status_code=400, detail=message)
+
+    # 4. Save it like a full update
+    return update_medication(db, user, medication_id, full_data)
 
 
 def delete_medication(db: Session, user: User, medication_id: int):

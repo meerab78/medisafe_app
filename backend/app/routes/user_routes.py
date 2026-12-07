@@ -11,7 +11,8 @@ from app.schemas.user_schema import (
     UserResponse,
     UserUpdate,
 )
-from app.services import auth_service, user_service
+from app.services import auth_service, export_service, user_service
+
 router = APIRouter(prefix="/users", tags=["Users"])
 
 
@@ -47,6 +48,7 @@ def change_my_password(
     token_data = auth_service.make_token_response(user)
     return ApiResponse(message="Password changed successfully", data=token_data)
 
+
 @router.delete("/me", response_model=ApiResponse)
 def delete_my_account(
     data: DeleteAccountRequest,
@@ -55,3 +57,12 @@ def delete_my_account(
 ):
     user_service.delete_account(db, current_user, data)
     return ApiResponse(message="Account deleted successfully")
+
+
+@router.get("/me/export", response_model=ApiResponse[dict])
+def export_my_data(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    data = export_service.export_my_data(db, current_user)
+    return ApiResponse(message="Your data exported successfully", data=data)
