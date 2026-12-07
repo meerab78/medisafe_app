@@ -18,6 +18,7 @@ from app.routes import (
     refill_routes,
     user_settings_routes,
     user_routes,
+    as_needed_routes
 )
 from app.routes import health_measurement_routes
 from app.routes import report_routes
@@ -45,6 +46,7 @@ app.include_router(caregiver_routes.router)
 app.include_router(caregiver_view_routes.router)
 app.include_router(caregiver_code_routes.router)
 app.include_router(health_measurement_routes.router)
+app.include_router(as_needed_routes.router)
 @app.get("/")
 def health_check():
     return {"success": True, "message": "Medisafe API is running"}

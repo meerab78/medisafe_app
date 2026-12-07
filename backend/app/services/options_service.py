@@ -5,7 +5,7 @@ from app.schemas.options_schema import (
 )
 
 # Increase this number whenever the wizard changes, so the app knows to refresh
-WIZARD_VERSION = 1
+WIZARD_VERSION = 2
 
 
 def build_medication_wizard():
@@ -108,6 +108,7 @@ def build_medication_wizard():
             "title": "How many times a day?",
             "required": True,
             "options": medication_options.TIMES_PER_DAY_OPTIONS,
+            "show_when": {"step": "frequency", "not_equals": "as_needed"},
         }
     )
 

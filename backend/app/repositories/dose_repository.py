@@ -1,4 +1,4 @@
-from sqlalchemy import case, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.dose_log_model import DoseLog
@@ -216,3 +216,18 @@ def get_medications_by_ids(db: Session, medication_ids):
     for medication in db.scalars(query).all():
         medications[medication.id] = medication
     return medications
+
+
+
+def delete_dose(db: Session, dose: DoseLog):
+    # Used to undo an as-needed dose (the caller commits)
+    db.delete(dose)
+
+
+def count_taken_on_day(db: Session, medication_id: int, day):
+    query = select(func.count(DoseLog.id)).where(
+        DoseLog.medication_id == medication_id,
+        DoseLog.scheduled_date == day,
+        DoseLog.status == "taken",
+    )
+    return db.scalar(query)

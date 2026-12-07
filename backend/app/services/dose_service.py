@@ -16,6 +16,9 @@ MAX_PAST_DAYS = 7
 # "Take all due" also takes doses that come in the next 30 minutes
 DUE_WINDOW_MINUTES = 30
 
+def is_as_needed(db: Session, medication_id: int) -> bool:
+    schedule = schedule_repository.get_schedule_by_medication(db, medication_id)
+    return schedule is not None and schedule.schedule_type == "as_needed"
 
 def schedule_runs_on_day(schedule, medication, day):
     if schedule.schedule_type == "daily":
@@ -311,6 +314,18 @@ def undo_dose(db: Session, user: User, dose_id: int):
         )
 
     previous_status = dose.status
+
+    
+    # An as-needed dose was not planned, so undo removes it completely
+    if is_as_needed(db, medication.id):
+        response = make_dose_response(dose, medication, schedule_time)
+        response.status = "removed"
+        response.taken_at = None
+        dose_repository.delete_dose(db, dose)
+        if previous_status == "taken":
+            dose_repository.add_stock_in_database(db, medication.id, 1)
+        dose_repository.commit(db)
+        return response
 
     changed = dose_repository.release_dose(db, dose.id)
     if changed == 0:

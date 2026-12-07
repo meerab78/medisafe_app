@@ -60,6 +60,7 @@ FREQUENCY_OPTIONS = [
         "extra": {"schedule.interval_days": 2},
     },
     {"value": "weekly", "label": "Specific days of the week"},
+    {"value": "as_needed", "label": "Only when needed"},
 ]
 
 TIMES_PER_DAY_OPTIONS = [

@@ -58,7 +58,7 @@ def test_wizard_is_public_and_returns_steps(client):
     assert response.status_code == 200
     assert body["success"] is True
     assert body["message"] == "Medication wizard fetched successfully"
-    assert body["data"]["version"] == 1
+    assert body["data"]["version"] == 2
     assert len(body["data"]["steps"]) > 0
 
 
@@ -130,7 +130,7 @@ def test_frequency_options_and_interval_extra(client):
     steps = get_steps(client)
     frequency_step = find_step(steps, "frequency")
 
-    assert get_values(frequency_step) == ["daily", "interval", "weekly"]
+    assert get_values(frequency_step) == ["daily", "interval", "weekly", "as_needed"]
 
     interval_option = frequency_step["options"][1]
     assert interval_option["label"] == "Every other day"

@@ -2,7 +2,7 @@ from datetime import time
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-ALLOWED_SCHEDULE_TYPES = ["daily", "weekly", "interval"]
+ALLOWED_SCHEDULE_TYPES = ["daily", "weekly", "interval", "as_needed"]
 
 # A day has 24 hours, so there cannot be more than 24 times
 MAX_TIMES_PER_DAY = 24
@@ -34,7 +34,8 @@ class ScheduleCreate(BaseModel):
     schedule_type: str
     days_of_week: list[int] | None = None
     interval_days: int | None = Field(default=None, ge=1, le=365)
-    # Send either "times", or "hours_between" together with "first_dose_time"
+    # Send either "times", or "hours_between" together with "first_dose_time".
+    # An "as_needed" schedule has no times at all.
     times: list[ScheduleTimeInput] | None = None
     hours_between: int | None = Field(default=None, ge=1, le=24)
     first_dose_time: time | None = None
@@ -51,6 +52,16 @@ class ScheduleCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_schedule_rules(self):
+        # As-needed: taken only when needed, so no times, days or interval
+        if self.schedule_type == "as_needed":
+            if self.times or self.hours_between is not None:
+                raise ValueError("An as-needed medicine has no fixed times")
+            self.times = []
+            self.days_of_week = None
+            self.interval_days = None
+            self.first_dose_time = None
+            return self
+
         # Step 1: decide the times
         if self.hours_between is not None:
             if self.times:

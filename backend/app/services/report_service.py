@@ -102,6 +102,17 @@ def get_history(
         doses=items,
     )
 
+def remove_as_needed_rows(db: Session, user: User, rows):
+    # As-needed medicines have no plan, so they do not count for adherence or streaks
+    as_needed_ids = report_repository.get_as_needed_medication_ids(db, user.id)
+    if len(as_needed_ids) == 0:
+        return rows
+
+    result = []
+    for row in rows:
+        if row[0].medication_id not in as_needed_ids:
+            result.append(row)
+    return result
 
 def make_percent(taken, skipped, missed):
     # Pending doses are not counted, because they are not decided yet
@@ -193,6 +204,7 @@ def get_streak_days(db: Session, user: User) -> int:
     today = get_user_today(user)
     start_date = today - timedelta(days=STREAK_MAX_DAYS - 1)
     rows = report_repository.get_dose_rows_in_range(db, user.id, start_date, today)
+    rows = remove_as_needed_rows(db, user, rows)
 
     # day -> list of statuses on that day
     statuses_by_day = {}
@@ -237,6 +249,7 @@ def get_adherence_report(
     rows = report_repository.get_dose_rows_in_range(
         db, user.id, start_date, end_date
     )
+    rows = remove_as_needed_rows(db, user, rows)
 
     # Start with zero counts for every day in the period
     day_counts = {}
